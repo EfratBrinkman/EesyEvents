@@ -42,8 +42,14 @@ jobs:
         # If triggered by schedule or manually, run ALL tests (including slow UI tests)
         if [[ "${{ github.event_name }}" == "schedule" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
           echo "Running Full Test Suite (Weekly/Manual)..."
-          # Run logic + UI tests (headless)
-          xvfb-run pytest --html=tests/report.html || pytest --html=tests/report.html
+          # UI tests need the app running on localhost:5000
+          (cd backend && gunicorn app:app --bind 127.0.0.1:5000 --daemon)
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:5000/ > /dev/null && break
+            sleep 1
+          done
+          # Run logic + UI tests (headless Chrome)
+          HEADLESS=true pytest --html=tests/report.html
         else
           echo "Running Fast Test Suite (Daily)..."
           # Skip tests marked as 'slow'
