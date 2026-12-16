@@ -1,0 +1,60 @@
+name: Take README screenshots (temporary)
+
+on:
+  push:
+    branches: [ "screenshots-tmp" ]
+
+permissions:
+  contents: write
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install
+      run: |
+        sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji
+        pip install -r requirements.txt selenium
+    - name: Start app
+      run: |
+        (cd backend && gunicorn app:app --bind 127.0.0.1:5000 --daemon)
+        for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/ > /dev/null && break; sleep 1; done
+    - name: Take screenshots
+      run: |
+        mkdir -p docs/screenshots
+        python - <<'PY'
+        import time
+        from selenium import webdriver
+        from selenium.webdriver.chrome.options import Options
+        o = Options()
+        for a in ["--headless=new", "--window-size=1440,900", "--lang=he", "--hide-scrollbars", "--force-device-scale-factor=1"]:
+            o.add_argument(a)
+        d = webdriver.Chrome(options=o)
+        pages = {
+            "home": "/",
+            "plan": "/plan?type=wedding",
+            "results": "/results?event_type=wedding&region=center",
+        }
+        for name, path in pages.items():
+            d.get("http://127.0.0.1:5000" + path)
+            time.sleep(4)
+            d.save_screenshot(f"docs/screenshots/{name}.png")
+            print("saved", name)
+        d.set_window_size(390, 844)
+        d.get("http://127.0.0.1:5000/")
+        time.sleep(4)
+        d.save_screenshot("docs/screenshots/home-mobile.png")
+        d.quit()
+        PY
+        ls -la docs/screenshots
+    - name: Commit screenshots to this branch
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add docs/screenshots
+        git commit -m "screenshots"
+        git push origin HEAD:screenshots-tmp
