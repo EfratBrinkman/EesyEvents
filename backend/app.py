@@ -24,7 +24,8 @@ CORS(app)  # Enable CORS for all routes
 # Configure Database Path (Absolute Path)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
-DB_PATH = os.path.join(PROJECT_ROOT, 'database', 'easyevents.db')
+# EASYEVENTS_DB_PATH lets tests (or a deployment) point the app at another database file
+DB_PATH = os.environ.get('EASYEVENTS_DB_PATH') or os.path.join(PROJECT_ROOT, 'database', 'easyevents.db')
 
 # Ensure database directory exists
 db_dir = os.path.dirname(DB_PATH)
@@ -173,6 +174,15 @@ class User(UserMixin):
 def load_user(user_id):
     return User.get(user_id)
 
+
+def add_missing_columns(conn, table, columns):
+    """Add any of the given columns ({name: sql_type}) that the table does not have yet"""
+    existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
+    for name, sql_type in columns.items():
+        if name not in existing:
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {name} {sql_type}')
+
+
 def init_db():
     """Initialize the database with users, events and event_vendors tables"""
     conn = get_db_connection()
@@ -185,6 +195,8 @@ def init_db():
             phone TEXT,
             password_hash TEXT NOT NULL,
             newsletter BOOLEAN DEFAULT 0,
+            reset_token TEXT,
+            reset_token_expiry TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
@@ -235,11 +247,15 @@ def init_db():
             phone TEXT,
             email TEXT,
             status TEXT DEFAULT 'pending',
+            invites_count INTEGER DEFAULT 1,
             notes TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (event_id) REFERENCES events(id)
         )
     ''')
+    # Databases created by older versions lack these columns: add them in place
+    add_missing_columns(conn, 'users', {'reset_token': 'TEXT', 'reset_token_expiry': 'TIMESTAMP'})
+    add_missing_columns(conn, 'guests', {'invites_count': 'INTEGER DEFAULT 1'})
     conn.commit()
     conn.close()
     print("✅ Database initialized successfully!")
@@ -252,10 +268,11 @@ with app.app_context():
     db.create_all()
     print("✅ SQLAlchemy tables created!")
     
-    # Add sample user if users table is empty
+    # Add a demo user only when explicitly asked to (never by default, so no deployment
+    # ships with a known password). Set EASYEVENTS_SEED_DEMO_USER=1 for local development.
     conn = get_db_connection()
     existing_users = conn.execute('SELECT COUNT(*) as count FROM users').fetchone()
-    if existing_users['count'] == 0:
+    if existing_users['count'] == 0 and os.environ.get('EASYEVENTS_SEED_DEMO_USER') == '1':
         from werkzeug.security import generate_password_hash
         password_hash = generate_password_hash('123456')
         conn.execute('''
@@ -639,18 +656,6 @@ def check_user():
     
     return jsonify({'exists': user is not None})
 
-@app.route('/api/users', methods=['GET'])
-def get_users():
-    """Get all users (for debugging - remove in production!)"""
-    conn = get_db_connection()
-    users = conn.execute('SELECT id, first_name, last_name, email, phone, created_at FROM users').fetchall()
-    conn.close()
-    
-    return jsonify({
-        'users': [dict(user) for user in users],
-        'count': len(users)
-    })
-
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
     """Get database statistics"""
@@ -659,8 +664,7 @@ def get_stats():
     conn.close()
     
     return jsonify({
-        'total_users': user_count,
-        'database': DATABASE
+        'total_users': user_count
     })
 
 @app.route('/create_event', methods=['POST'])

@@ -9,6 +9,14 @@ from selenium.webdriver.chrome.options import Options
 from webdriver_manager.chrome import ChromeDriverManager
 import time
 import os
+import tempfile
+
+# Tests that import the Flask app use a throwaway database, never database/easyevents.db.
+# This runs before any test module imports backend.app.
+os.environ.setdefault(
+    "EASYEVENTS_DB_PATH",
+    os.path.join(tempfile.mkdtemp(prefix="easyevents-test-"), "test.db"),
+)
 
 # Base URL for the application
 BASE_URL = "http://localhost:5000"
