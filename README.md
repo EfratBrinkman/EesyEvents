@@ -26,6 +26,18 @@
 
 ---
 
+## 📸 צילומי מסך
+
+| דף הבית | דף הבית בטלפון |
+| :---: | :---: |
+| <img src="docs/screenshots/home.png" width="600" alt="דף הבית"> | <img src="docs/screenshots/home-mobile.png" width="200" alt="דף הבית בטלפון"> |
+
+| תכנון האירוע | דף התוצאות והסינון |
+| :---: | :---: |
+| <img src="docs/screenshots/plan.png" width="400" alt="דף תכנון האירוע"> | <img src="docs/screenshots/results.png" width="400" alt="דף התוצאות והסינון"> |
+
+---
+
 ## ✨ פיצ'רים עיקריים
 
 המערכת מספקת מעטפת מלאה למפיק האירוע:
@@ -121,6 +133,7 @@ EesyEvents/
 ├── docs/                     # תיעוד ומסמכי אפיון
 │   ├── ARCHITECTURE.md       # ארכיטקטורת המערכת
 │   ├── SETUP.md              # מדריך התקנה מלא
+│   ├── screenshots/          # צילומי המסך שב-README
 │   └── ...
 ├── scripts/                  # כלי תחזוקה וסקריפטים
 │   ├── check_server.py       # בדיקת תקינות השרת
