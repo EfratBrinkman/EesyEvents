@@ -15,6 +15,7 @@ import uuid
 from flask_sqlalchemy import SQLAlchemy
 import glob
 from image_manager import init_image_manager
+import ai_planner
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 # Set SECRET_KEY in the environment for any real deployment (see .env.example)
@@ -1455,6 +1456,49 @@ def checklist_item_api(item_id):
     
     conn.close()
     return jsonify({'success': True})
+
+# ==================== AI PLANNER ====================
+
+@app.route('/api/event/<int:event_id>/ai-plan', methods=['POST'])
+@login_required
+def ai_plan_event(event_id):
+    """Ask Claude for a checklist, budget split and vendor picks for this event"""
+    conn = get_db_connection()
+    event = conn.execute('SELECT * FROM events WHERE id = ? AND user_id = ?',
+                         (event_id, current_user.id)).fetchone()
+    if not event:
+        conn.close()
+        return jsonify({'error': 'Unauthorized'}), 403
+
+    existing_tasks = [row['title'] for row in conn.execute(
+        'SELECT title FROM checklist_items WHERE event_id = ?', (event_id,))]
+    conn.close()
+
+    data = request.get_json(silent=True) or {}
+    notes = data.get('notes') or ''
+    if not isinstance(notes, str):
+        return jsonify({'error': 'notes must be text'}), 400
+
+    venues = [{
+        'id': v.id, 'name': v.name, 'city': v.city, 'style': v.style,
+        'capacity': v.capacity, 'price': v.price, 'is_open_air': v.is_open_air,
+    } for v in Venue.query.order_by(Venue.id).all()]
+    suppliers = [{
+        'id': s.id, 'name': s.name, 'supplier_type': s.supplier_type,
+        'city': s.city, 'price': s.price,
+    } for s in Supplier.query.order_by(Supplier.id).all()]
+
+    try:
+        plan = ai_planner.plan_event(dict(event), notes, existing_tasks, venues, suppliers)
+    except ai_planner.AIPlannerUnavailable as e:
+        app.logger.warning('AI planner unavailable: %s', e)
+        return jsonify({'error': 'עוזר התכנון לא מוגדר כרגע בשרת'}), 503
+    except ai_planner.AIPlannerError as e:
+        app.logger.warning('AI planner failed: %s', e)
+        return jsonify({'error': 'לא הצלחנו להכין הצעה כרגע, נסו שוב בעוד רגע'}), 502
+
+    return jsonify(plan)
+
 
 def get_grouped_results():
     """Helper to fetch and group filtered results"""
